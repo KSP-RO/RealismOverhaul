@@ -186,4 +186,122 @@ namespace RealismOverhaul
 
     [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/LaunchComplex/Plans/KCTVessel/ShipNode/PART")]
     public class MECEngineConfigUpgrade_KCT9 : MECEngineConfigUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS | LoadContext.Craft, sfsNodeUrl = "GAME/FLIGHTSTATE/VESSEL/PART", craftNodeUrl = "PART")]
+    public class TankTypeUpgrade : UpgradeScript
+    {
+        public override string Name { get => "RO Tank Type Upgrader"; }
+        public override string Description { get => "Switches tanks to their replacement tank types"; }
+        public override Version EarliestCompatibleVersion { get => new Version(0, 0, 0); }
+        public override Version TargetVersion
+        {
+            get
+            {
+                LoadData();
+                return targetVersion;
+            }
+        }
+
+        protected static readonly Dictionary<string, string> upgrades = new Dictionary<string, string>();
+        protected static bool hasLoadedData = false;
+        protected static Version targetVersion = new Version(0, 0, 0);
+
+        protected static void LoadData()
+        {
+            if (hasLoadedData)
+                return;
+            hasLoadedData = true;
+
+            foreach (var node in GameDatabase.Instance.GetConfigNodes("ROTANKTYPEUPGRADES"))
+            {
+                foreach (ConfigNode.Value kvp in node.values)
+                {
+                    if (kvp.name == "version")
+                    {
+                        var v = new Version(kvp.value);
+                        if (v > targetVersion)
+                            targetVersion = v;
+                    }
+                    else
+                        upgrades[kvp.name] = kvp.value;
+                }
+            }
+        }
+
+        // Returns the new type if this saved part's tank type was removed from the part and its replacement is available, else null.
+        protected static string GetNewType(ConfigNode node, LoadContext loadContext)
+        {
+            LoadData();
+            var mftNode = node.GetNode("MODULE", "name", "ModuleFuelTanks");
+            string oldType = mftNode?.GetValue("type");
+            if (string.IsNullOrEmpty(oldType) || !upgrades.TryGetValue(oldType, out string newType))
+                return null;
+
+            // Craft files store "part = name_id"; part names never contain '_' (KSP turns it into '.').
+            string partName = NodeUtil.GetPartNodeNameValue(node, loadContext);
+            int idx = partName?.LastIndexOf('_') ?? -1;
+            if (idx > 0)
+                partName = partName.Substring(0, idx);
+
+            var prefabMft = PartLoader.getPartInfoByName(partName)?.partConfig?.GetNode("MODULE", "name", "ModuleFuelTanks");
+            if (prefabMft == null)
+                return null;
+            var available = prefabMft.GetValues("typeAvailable");
+            // No typeAvailable means every type is allowed, so nothing was removed.
+            if (available.Length == 0 || Array.IndexOf(available, oldType) >= 0 || Array.IndexOf(available, newType) < 0)
+                return null;
+            return newType;
+        }
+
+        public override TestResult OnTest(ConfigNode node, LoadContext loadContext, ref string nodeName)
+        {
+            nodeName = NodeUtil.GetPartNodeNameValue(node, loadContext);
+            return GetNewType(node, loadContext) != null ? TestResult.Upgradeable : TestResult.Pass;
+        }
+
+        public override void OnUpgrade(ConfigNode node, LoadContext loadContext, ConfigNode parentNode)
+        {
+            string newType = GetNewType(node, loadContext);
+            if (newType == null)
+                return;
+            var mftNode = node.GetNode("MODULE", "name", "ModuleFuelTanks");
+            string oldType = mftNode.GetValue("type");
+            mftNode.SetValue("type", newType);
+            Debug.Log($"[RealismOverhaul] UpgradePipeline context {loadContext} updated part {NodeUtil.GetPartNodeNameValue(node, loadContext)} module ModuleFuelTanks type {oldType} to {newType}.");
+        }
+    }
+
+    public class TankTypeUpgrade_KCTBase : TankTypeUpgrade
+    {
+        public override string Name { get => $"{base.Name} KCT-{nodeUrlSFS}"; }
+        public override TestResult OnTest(ConfigNode node, LoadContext loadContext, ref string nodeName) =>
+            loadContext == LoadContext.Craft ? TestResult.Pass : base.OnTest(node, loadContext, ref nodeName);
+    }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/VABList/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT1 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/SPHList/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT2 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/VABWarehouse/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT3 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/SPHWarehouse/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT4 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/VABPlans/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT5 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/SPHPlans/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT6 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/LaunchComplex/BuildList/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT7 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/LaunchComplex/Warehouse/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT8 : TankTypeUpgrade_KCTBase { }
+
+    [UpgradeModule(LoadContext.SFS, sfsNodeUrl = "GAME/SCENARIO/KSC/LaunchComplex/Plans/KCTVessel/ShipNode/PART")]
+    public class TankTypeUpgrade_KCT9 : TankTypeUpgrade_KCTBase { }
 }
