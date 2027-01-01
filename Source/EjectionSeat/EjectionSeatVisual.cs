@@ -28,7 +28,28 @@ namespace RealismOverhaul
         /// </summary>
         private static readonly Vector3 _separationSpin = new Vector3(-2f, 0.3f, 0.5f);
 
+        private const string FlamePrefabName = "Effects/fx_exhaustFlame_yellow";
+        private const string SmokePrefabName = "Effects/fx_smokeTrail_light";
+        private const string LaunchSoundName = "Squad/Sounds/fireworks_launch_boom";
+
+        /// <summary>
+        /// The stock flame is sized for large boosters.
+        /// </summary>
+        private const float FlameScale = 0.2f;
+
+        /// <summary>
+        /// Camera distance up to which the launch sound plays at full volume (m).
+        /// </summary>
+        private const float SoundMinDistance = 5f;
+
+        /// <summary>
+        /// Position of the rocket nozzle under the seat, in the local space of the kerbal.
+        /// </summary>
+        private static readonly Vector3 _nozzleOffset = new Vector3(0, -0.35f, -0.1f);
+
         private KerbalEVA _eva;
+        private ParticleSystem _flame;
+        private ParticleSystem _smoke;
 
         /// <summary>
         /// Puts the kerbal into a seat. The FSM of the kerbal needs to be running at this point.
@@ -67,6 +88,91 @@ namespace RealismOverhaul
             return visual;
         }
 
+        /// <param name="thrustDirection">Direction in which the seat is pushed, in world space. The exhaust goes the opposite way.</param>
+        public void StartExhaust(Vector3 thrustDirection)
+        {
+            _flame = CreateParticles(FlamePrefabName, thrustDirection);
+            _smoke = CreateParticles(SmokePrefabName, thrustDirection);
+
+            if (_flame != null)
+                _flame.transform.localScale = Vector3.one * FlameScale;
+
+            if (_smoke != null)
+            {
+                // The stock smoke trail is meant for large boosters
+                ParticleSystem.MainModule main = _smoke.main;
+                main.startSize = new ParticleSystem.MinMaxCurve(0.6f, 1.2f);
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.6f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0f, 12f);
+                ParticleSystem.EmissionModule emission = _smoke.emission;
+                emission.rateOverTime = 250;
+                ParticleSystem.ShapeModule shape = _smoke.shape;
+                shape.radius = 0.1f;
+            }
+
+            if (_flame != null) _flame.Play();
+            if (_smoke != null) _smoke.Play();
+            PlayLaunchSound();
+        }
+
+        /// <summary>
+        /// Stops the exhaust. Particles that are already in the air fade out by themselves.
+        /// </summary>
+        public void StopExhaust()
+        {
+            if (_smoke != null)
+                _smoke.transform.SetParent(null, true);    // Keeps the smoke alive if the seat gets destroyed or disabled
+
+            StopAndDestroy(_flame);
+            StopAndDestroy(_smoke);
+            _flame = null;
+            _smoke = null;
+        }
+
+        private void PlayLaunchSound()
+        {
+            AudioClip clip = GameDatabase.Instance.GetAudioClip(LaunchSoundName);
+            if (clip == null) return;
+
+            // Attached to the kerbal because the seat can separate before the sound has ended
+            var go = new GameObject("ROEjectionSeatSound");
+            go.transform.SetParent(_eva.transform, false);
+
+            var source = go.AddComponent<AudioSource>();
+            source.clip = clip;
+            source.volume = GameSettings.SHIP_VOLUME;
+            source.spatialBlend = 1f;
+            source.dopplerLevel = 0f;
+            source.rolloffMode = AudioRolloffMode.Logarithmic;
+            source.minDistance = SoundMinDistance;
+            source.Play();
+
+            Destroy(go, clip.length);
+        }
+
+        private ParticleSystem CreateParticles(string prefabName, Vector3 thrustDirection)
+        {
+            var prefab = Resources.Load<GameObject>(prefabName);
+            if (prefab == null) return null;
+
+            GameObject go = Instantiate(prefab, transform);
+            go.transform.position = _eva.transform.TransformPoint(_nozzleOffset);
+            go.transform.up = thrustDirection;    // Stock exhaust effects emit towards -Y
+
+            var particles = go.GetComponent<ParticleSystem>();
+            ParticleSystem.MainModule main = particles.main;
+            main.playOnAwake = false;    // Otherwise the exhaust restarts when physicalObject toggles the seat off and on
+            return particles;
+        }
+
+        private static void StopAndDestroy(ParticleSystem particles)
+        {
+            if (particles == null) return;
+
+            particles.Stop();
+            Destroy(particles.gameObject, particles.main.startLifetime.constantMax);
+        }
+
         internal void FixedUpdate()
         {
             // The kerbal leaves this state when the chute opens but also on hitting something or landing
@@ -76,6 +182,8 @@ namespace RealismOverhaul
 
         private void Detach()
         {
+            StopExhaust();
+
             Transform evaTransform = _eva.transform;
             Rigidbody evaRb = _eva.part.rb;
 

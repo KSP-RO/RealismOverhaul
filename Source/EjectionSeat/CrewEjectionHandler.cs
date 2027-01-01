@@ -66,7 +66,8 @@ namespace RealismOverhaul
             while (!KerbalEVA.Ready)
                 yield return new WaitForFixedUpdate();
 
-            EjectionSeatVisual.Attach(KerbalEVA);
+            EjectionSeatVisual seat = EjectionSeatVisual.Attach(KerbalEVA);
+            if (seat != null) seat.StartExhaust(ForceDirection);
 
             bool firstFrame = true;
             float remainingTime = EjectionForceDuration;
@@ -85,6 +86,8 @@ namespace RealismOverhaul
 
                 yield return new WaitForFixedUpdate();
             }
+
+            if (seat != null) seat.StopExhaust();
         }
 
         private IEnumerator DelayedDeployChuteRoutine()
