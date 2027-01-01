@@ -66,6 +66,8 @@ namespace RealismOverhaul
             while (!KerbalEVA.Ready)
                 yield return new WaitForFixedUpdate();
 
+            EjectionSeatVisual.Attach(KerbalEVA);
+
             bool firstFrame = true;
             float remainingTime = EjectionForceDuration;
             while (remainingTime > 0)
