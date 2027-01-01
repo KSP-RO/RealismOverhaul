@@ -89,6 +89,8 @@ namespace RealismOverhaul
         {
             yield return new WaitForSeconds(ChuteDelay);
 
+            if (KerbalEVA == null) yield break;    // Kerbal died before the chute could be deployed
+
             _evaChute = KerbalEVA.GetComponent<ModuleEvaChute>();
             if (_evaChute != null && _evaChute.enabled && _evaChute.deploymentState == ModuleParachute.deploymentStates.STOWED)
             {
